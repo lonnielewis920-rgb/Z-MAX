@@ -5,9 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Light Wars WebAR</title>
 
-  <!-- Socket.io Client -->
   <script src="/socket.io/socket.io.js"></script>
-  <!-- MediaPipe Pose (Runs on Android & iOS browsers) -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
 
   <style>
@@ -16,7 +14,8 @@
       --purple: #a855f7;
       --glow: #c084fc;
       --danger: #ff2e63;
-      --card: rgba(16, 10, 32, 0.88);
+      --ok: #22c55e;
+      --card: rgba(16, 10, 32, 0.9);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -30,7 +29,6 @@
       height: 100dvh;
     }
 
-    /* Camera & Overlay */
     #camera {
       position: fixed;
       inset: 0;
@@ -38,16 +36,56 @@
       height: 100%;
       object-fit: cover;
       z-index: 1;
+      transition: transform 0.05s ease-out;
     }
 
-    #laserFlash {
+    #camera.recoil {
+      transform: scale(1.03) translateY(5px);
+    }
+
+    /* Solo Drone Layer */
+    #droneLayer {
       position: fixed;
       inset: 0;
-      background: radial-gradient(circle, rgba(168, 85, 247, 0.55) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 3;
+      overflow: hidden;
+    }
+
+    .drone {
+      position: absolute;
+      width: 68px;
+      height: 68px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      border: 3px solid var(--glow);
+      background: radial-gradient(circle, rgba(255, 46, 99, 0.85) 18%, rgba(168, 85, 247, 0.4) 60%, transparent 100%);
+      box-shadow: 0 0 22px var(--purple);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .drone::before, .drone::after {
+      content: '';
+      position: absolute;
+      background: var(--glow);
+      border-radius: 4px;
+    }
+    .drone::before { width: 88px; height: 4px; }
+    .drone::after { width: 4px; height: 88px; opacity: 0.5; }
+
+    #muzzleFlash {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at 50% 85%, rgba(255, 210, 120, 0.55) 0%, transparent 55%);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.08s ease-out;
-      z-index: 2;
+      transition: opacity 0.05s ease-out;
+      z-index: 4;
     }
 
     #damageFlash {
@@ -56,24 +94,23 @@
       background: rgba(255, 46, 99, 0.45);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.15s ease-out;
-      z-index: 3;
+      transition: opacity 0.14s ease-out;
+      z-index: 5;
     }
 
-    /* Crosshair */
     #crosshair {
       position: fixed;
       top: 50%;
       left: 50%;
-      width: 58px;
-      height: 58px;
+      width: 54px;
+      height: 54px;
       transform: translate(-50%, -50%);
       border: 2.5px solid var(--glow);
       border-radius: 50%;
-      box-shadow: 0 0 18px var(--purple);
+      box-shadow: 0 0 14px var(--purple);
       pointer-events: none;
-      z-index: 4;
-      transition: all 0.08s ease;
+      z-index: 6;
+      transition: all 0.06s ease;
     }
 
     #crosshair::after {
@@ -91,16 +128,13 @@
       box-shadow: 0 0 24px var(--danger);
       transform: translate(-50%, -50%) scale(1.18);
     }
+    #crosshair.locked::after { background: var(--danger); }
 
-    #crosshair.locked::after {
-      background: var(--danger);
-    }
-
-    /* Lobby Modal */
+    /* Lobby */
     #lobby {
       position: fixed;
       inset: 0;
-      background: rgba(7, 5, 16, 0.94);
+      background: rgba(7, 5, 16, 0.95);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -110,35 +144,70 @@
 
     .card {
       width: 100%;
-      max-width: 340px;
+      max-width: 350px;
       background: var(--card);
       border: 1px solid rgba(168, 85, 247, 0.4);
-      box-shadow: 0 0 30px rgba(168, 85, 247, 0.25);
+      box-shadow: 0 0 32px rgba(168, 85, 247, 0.25);
       border-radius: 18px;
-      padding: 24px;
+      padding: 22px;
       text-align: center;
     }
 
     .card h1 {
-      font-size: 1.6rem;
+      font-size: 1.55rem;
       letter-spacing: 1px;
-      margin-bottom: 6px;
       color: var(--glow);
       text-shadow: 0 0 14px var(--purple);
+      margin-bottom: 4px;
     }
 
-    .card p { font-size: 0.85rem; color: #b8a8d8; margin-bottom: 18px; }
+    .conn-status {
+      font-size: 0.78rem;
+      margin-bottom: 14px;
+      color: #b8a8d8;
+    }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #eab308;
+      margin-right: 5px;
+    }
+    .dot.online { background: var(--ok); }
 
     input, select {
       width: 100%;
-      padding: 12px;
-      margin-bottom: 12px;
+      padding: 11px 12px;
+      margin-bottom: 10px;
       border-radius: 10px;
       border: 1px solid rgba(168, 85, 247, 0.35);
       background: #120b24;
       color: #fff;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
       outline: none;
+    }
+
+    .mode-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .mode-btn {
+      flex: 1;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      background: #120b24;
+      color: #c4b5fd;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: rgba(168, 85, 247, 0.3);
+      border-color: var(--glow);
+      color: #fff;
     }
 
     .btn-primary {
@@ -159,37 +228,37 @@
       position: fixed;
       inset: 0;
       pointer-events: none;
-      z-index: 5;
+      z-index: 10;
       display: none;
       flex-direction: column;
       justify-content: space-between;
-      padding: 16px;
+      padding: 14px;
     }
 
     .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      gap: 10px;
+      gap: 8px;
     }
 
     .pill {
       background: var(--card);
       border: 1px solid rgba(168, 85, 247, 0.35);
       border-radius: 12px;
-      padding: 8px 12px;
-      font-size: 0.82rem;
+      padding: 8px 11px;
+      font-size: 0.8rem;
+      pointer-events: auto;
     }
 
     .hp-bar {
-      width: 120px;
+      width: 110px;
       height: 8px;
       background: #22163b;
       border-radius: 99px;
       overflow: hidden;
-      margin-top: 5px;
+      margin-top: 4px;
     }
-
     #hpFill {
       width: 100%;
       height: 100%;
@@ -197,52 +266,80 @@
       transition: width 0.2s ease;
     }
 
+    #shareBtn {
+      margin-top: 6px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--glow);
+      background: transparent;
+      color: var(--glow);
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+
     #feed {
       text-align: center;
       font-size: 0.85rem;
+      font-weight: 700;
       color: var(--glow);
       text-shadow: 0 2px 6px #000;
       min-height: 20px;
     }
 
-    .bottom-bar {
+    .bottom-wrap {
       display: flex;
-      justify-content: center;
+      flex-direction: column;
       align-items: center;
-      padding-bottom: 12px;
+      gap: 10px;
+      padding-bottom: 10px;
       pointer-events: auto;
     }
 
-    #fireBtn {
-      width: 96px;
-      height: 96px;
-      border-radius: 50%;
-      border: 3px solid var(--glow);
-      background: radial-gradient(circle, rgba(168, 85, 247, 0.45), rgba(16, 10, 32, 0.85));
-      color: #fff;
-      font-weight: 800;
-      font-size: 1rem;
-      letter-spacing: 1px;
-      box-shadow: 0 0 28px rgba(168, 85, 247, 0.65);
+    .weapon-bar {
+      display: flex;
+      gap: 6px;
+      background: var(--card);
+      padding: 5px;
+      border-radius: 99px;
+      border: 1px solid rgba(168, 85, 247, 0.35);
+    }
+
+    .wpn-btn {
+      padding: 6px 12px;
+      border-radius: 99px;
+      border: none;
+      background: transparent;
+      color: #c4b5fd;
+      font-size: 0.75rem;
+      font-weight: 700;
       cursor: pointer;
     }
-
-    #fireBtn:active {
-      transform: scale(0.92);
+    .wpn-btn.active {
+      background: var(--purple);
+      color: #fff;
     }
 
-    #targetStatus {
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      color: #c4b5fd;
-      margin-top: 4px;
+    #fireBtn {
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      border: 3px solid var(--glow);
+      background: radial-gradient(circle, rgba(168, 85, 247, 0.45), rgba(16, 10, 32, 0.88));
+      color: #fff;
+      font-weight: 800;
+      font-size: 0.95rem;
+      letter-spacing: 1px;
+      box-shadow: 0 0 26px rgba(168, 85, 247, 0.65);
+      cursor: pointer;
     }
+    #fireBtn:active { transform: scale(0.92); }
   </style>
 </head>
 <body>
 
   <video id="camera" autoplay playsinline muted></video>
-  <div id="laserFlash"></div>
+  <div id="droneLayer"></div>
+  <div id="muzzleFlash"></div>
   <div id="damageFlash"></div>
   <div id="crosshair"></div>
 
@@ -250,13 +347,23 @@
   <div id="lobby">
     <div class="card">
       <h1>LIGHT WARS AR</h1>
-      <p>Cross-Platform WebAR Laser Tag</p>
+      <div class="conn-status"><span class="dot" id="connDot"></span><span id="connText">Connecting to server...</span></div>
+
+      <div class="mode-row">
+        <button class="mode-btn active" id="modeMulti">MULTIPLAYER</button>
+        <button class="mode-btn" id="modeSolo">SOLO DRONES</button>
+      </div>
+
       <input id="playerName" type="text" placeholder="Your Callsign" maxlength="12" value="Hunter" />
-      <input id="roomCode" type="text" placeholder="Room Code (e.g. AR01)" maxlength="6" value="AR01" />
-      <select id="teamSelect">
-        <option value="PURPLE">Team Shadow (Purple)</option>
-        <option value="CRIMSON">Team Crimson (Red)</option>
-      </select>
+
+      <div id="multiFields">
+        <input id="roomCode" type="text" placeholder="Room Code (e.g. AR01)" maxlength="6" value="AR01" />
+        <select id="teamSelect">
+          <option value="PURPLE">Team Shadow (Purple)</option>
+          <option value="CRIMSON">Team Crimson (Red)</option>
+        </select>
+      </div>
+
       <button class="btn-primary" id="startBtn">ENTER ARENA</button>
     </div>
   </div>
@@ -267,169 +374,201 @@
       <div class="pill">
         <div>HP: <span id="hpText">100</span></div>
         <div class="hp-bar"><div id="hpFill"></div></div>
-        <div id="targetStatus">Scanning...</div>
+        <div id="targetStatus" style="font-size:0.7rem;color:#c4b5fd;margin-top:3px;">Scanning...</div>
       </div>
-      <div class="pill" id="scoreboard">Room: --</div>
+
+      <div class="pill" style="text-align:right;">
+        <div id="scoreboard">Score: 0</div>
+        <button id="shareBtn" style="display:none;">Copy Invite Link</button>
+      </div>
     </div>
 
     <div id="feed"></div>
 
-    <div class="bottom-bar">
+    <div class="bottom-wrap">
+      <div class="weapon-bar">
+        <button class="wpn-btn active" data-wpn="PISTOL">PISTOL</button>
+        <button class="wpn-btn" data-wpn="DEAGLE">D. EAGLE</button>
+        <button class="wpn-btn" data-wpn="RIFLE">RIFLE</button>
+      </div>
       <button id="fireBtn">FIRE</button>
     </div>
   </div>
 
   <script>
-    const socket = io();
+    const socket = io({ transports: ['websocket', 'polling'] });
+    const connDot = document.getElementById('connDot');
+    const connText = document.getElementById('connText');
+
+    socket.on('connect', () => {
+      connDot.classList.add('online');
+      connText.textContent = 'Server Online';
+    });
+    socket.on('disconnect', () => {
+      connDot.classList.remove('online');
+      connText.textContent = 'Reconnecting...';
+    });
+
+    // Auto-fill room code from URL (?room=AR01)
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('room')) {
+      document.getElementById('roomCode').value = urlParams.get('room').toUpperCase();
+    }
+
     const video = document.getElementById('camera');
+    const droneLayer = document.getElementById('droneLayer');
     const crosshair = document.getElementById('crosshair');
-    const laserFlash = document.getElementById('laserFlash');
+    const muzzleFlash = document.getElementById('muzzleFlash');
     const damageFlash = document.getElementById('damageFlash');
     const targetStatus = document.getElementById('targetStatus');
     const hpText = document.getElementById('hpText');
     const hpFill = document.getElementById('hpFill');
     const scoreboard = document.getElementById('scoreboard');
     const feed = document.getElementById('feed');
+    const shareBtn = document.getElementById('shareBtn');
 
-    let isTargetLocked = false;
+    let gameMode = 'MULTI'; // 'MULTI' | 'SOLO'
+    let currentRoom = 'AR01';
+    let currentWeapon = 'PISTOL';
     let myHp = 100;
+    let soloScore = 0;
+    let isTargetLocked = false;
+    let lockedDrone = null;
     let lastShot = 0;
+    let drones = [];
 
-    // Web Audio API Laser Sound
+    const WEAPONS = {
+      PISTOL: { dmg: 25, cooldown: 280, decay: 0.14, punch: 150, filterFreq: 1900, gain: 0.65 },
+      DEAGLE: { dmg: 60, cooldown: 580, decay: 0.32, punch: 95,  filterFreq: 1400, gain: 1.0  },
+      RIFLE:  { dmg: 22, cooldown: 130, decay: 0.11, punch: 130, filterFreq: 2600, gain: 0.58 }
+    };
+
+    // Mode Toggle
+    const modeMultiBtn = document.getElementById('modeMulti');
+    const modeSoloBtn = document.getElementById('modeSolo');
+    const multiFields = document.getElementById('multiFields');
+
+    modeMultiBtn.onclick = () => {
+      gameMode = 'MULTI';
+      modeMultiBtn.classList.add('active');
+      modeSoloBtn.classList.remove('active');
+      multiFields.style.display = 'block';
+    };
+    modeSoloBtn.onclick = () => {
+      gameMode = 'SOLO';
+      modeSoloBtn.classList.add('active');
+      modeMultiBtn.classList.remove('active');
+      multiFields.style.display = 'none';
+    };
+
+    // Weapon Toggle
+    document.querySelectorAll('.wpn-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.wpn-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentWeapon = btn.dataset.wpn;
+        feed.textContent = `${currentWeapon} EQUIPPED`;
+      };
+    });
+
+    // Realistic Gun Synthesizer (Web Audio API)
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function playLaserSound(hit) {
+    function createNoiseBuffer(duration) {
+      const length = Math.floor(audioCtx.sampleRate * duration);
+      const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      return buffer;
+    }
+    const noiseBuf = createNoiseBuffer(0.4);
+
+    function playGunSound(weaponKey) {
       if (audioCtx.state === 'suspended') audioCtx.resume();
+      const w = WEAPONS[weaponKey];
+      const now = audioCtx.currentTime;
+
+      // 1. Gunshot Crack (Filtered White Noise)
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(w.filterFreq, now);
+      filter.Q.setValueAtTime(0.8, now);
+
+      const nGain = audioCtx.createGain();
+      nGain.gain.setValueAtTime(w.gain, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + w.decay);
+
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(audioCtx.destination);
+      noise.start(now);
+      noise.stop(now + w.decay);
+
+      // 2. Low-end Thump / Chamber Punch
       const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = hit ? 'sawtooth' : 'square';
-      osc.frequency.setValueAtTime(hit ? 920 : 620, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(110, audioCtx.currentTime + 0.14);
-      gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.15);
+      const oGain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(w.punch, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.09);
+
+      oGain.gain.setValueAtTime(w.gain * 0.9, now);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      osc.connect(oGain);
+      oGain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
     }
 
-    // Start Camera + MediaPipe Pose Detection
+    // Solo Mode Drone Spawner
+    function spawnDrone() {
+      const el = document.createElement('div');
+      el.className = 'drone';
+      const hp = currentWeapon === 'DEAGLE' ? 60 : 50;
+      el.textContent = `${hp}`;
+      droneLayer.appendChild(el);
+
+      const drone = {
+        el,
+        x: 20 + Math.random() * 60,
+        y: 22 + Math.random() * 48,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: (Math.random() - 0.5) * 0.35,
+        hp
+      };
+      drones.push(drone);
+    }
+
+    function updateDrones() {
+      if (gameMode !== 'SOLO') return;
+      if (drones.length < 3) spawnDrone();
+
+      let foundLock = null;
+      drones.forEach((d) => {
+        d.x += d.vx;
+        d.y += d.vy;
+        if (d.x < 12 || d.x > 88) d.vx *= -1;
+        if (d.y < 18 || d.y > 72) d.vy *= -1;
+
+        d.el.style.left = `${d.x}%`;
+        d.el.style.top = `${d.y}%`;
+
+        const dist = Math.hypot(d.x - 50, d.y - 50);
+        if (dist < 11) foundLock = d;
+      });
+
+      lockedDrone = foundLock;
+      isTargetLocked = Boolean(foundLock);
+      crosshair.classList.toggle('locked', isTargetLocked);
+      targetStatus.textContent = isTargetLocked ? 'DRONE LOCKED' : 'Find a Drone';
+      requestAnimationFrame(updateDrones);
+    }
+
+    // Camera + MediaPipe (only active for Multiplayer)
     async function startAR() {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false
-      });
-      video.srcObject = stream;
-      await video.play();
-
-      const pose = new Pose({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
-      });
-
-      pose.setOptions({
-        modelComplexity: 0, // Fastest for mobile phones
-        smoothLandmarks: true,
-        minDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5
-      });
-
-      pose.onResults((results) => {
-        if (!results.poseLandmarks) {
-          isTargetLocked = false;
-          crosshair.classList.remove('locked');
-          targetStatus.textContent = 'Scanning...';
-          return;
-        }
-
-        // Check torso center (between shoulders 11,12 and hips 23,24)
-        const ls = results.poseLandmarks[11];
-        const rs = results.poseLandmarks[12];
-        const lh = results.poseLandmarks[23];
-        const rh = results.poseLandmarks[24];
-
-        const centerX = (ls.x + rs.x + lh.x + rh.x) / 4;
-        const centerY = (ls.y + rs.y + lh.y + rh.y) / 4;
-
-        const dist = Math.hypot(centerX - 0.5, centerY - 0.5);
-        isTargetLocked = dist < 0.22;
-
-        crosshair.classList.toggle('locked', isTargetLocked);
-        targetStatus.textContent = isTargetLocked ? 'TARGET LOCKED' : 'Target in view';
-      });
-
-      async function detectLoop() {
-        if (video.readyState >= 2) {
-          await pose.send({ image: video });
-        }
-        requestAnimationFrame(detectLoop);
-      }
-      detectLoop();
-    }
-
-    // Enter Arena
-    document.getElementById('startBtn').addEventListener('click', async () => {
-      const name = document.getElementById('playerName').value.trim() || 'Hunter';
-      const roomCode = document.getElementById('roomCode').value.trim() || 'AR01';
-      const team = document.getElementById('teamSelect').value;
-
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-
-      try {
-        await startAR();
-        socket.emit('joinRoom', { roomCode, name, team });
-        document.getElementById('lobby').style.display = 'none';
-        document.getElementById('hud').style.display = 'flex';
-      } catch (err) {
-        alert('Camera permission is required to play. Make sure you are on HTTPS.');
-      }
-    });
-
-    // Fire Button
-    document.getElementById('fireBtn').addEventListener('click', () => {
-      const now = Date.now();
-      if (myHp <= 0 || now - lastShot < 350) return;
-      lastShot = now;
-
-      laserFlash.style.opacity = '1';
-      setTimeout(() => (laserFlash.style.opacity = '0'), 90);
-
-      playLaserSound(isTargetLocked);
-      if (navigator.vibrate) navigator.vibrate(isTargetLocked ? [40, 30, 60] : 25);
-
-      if (isTargetLocked) {
-        socket.emit('registerHit', {});
-        feed.textContent = 'HIT REGISTERED!';
-        setTimeout(() => { if (feed.textContent === 'HIT REGISTERED!') feed.textContent = ''; }, 900);
-      }
-    });
-
-    // Socket Events
-    socket.on('roomUpdate', (players) => {
-      scoreboard.innerHTML = players
-        .sort((a, b) => b.score - a.score)
-        .map((p) => `${p.name}: ${p.score}`)
-        .join('<br>');
-    });
-
-    socket.on('tookDamage', ({ hp, from }) => {
-      myHp = hp;
-      hpText.textContent = hp;
-      hpFill.style.width = `${hp}%`;
-      damageFlash.style.opacity = '1';
-      setTimeout(() => (damageFlash.style.opacity = '0'), 180);
-      if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-      feed.textContent = hp === 0 ? `ELIMINATED BY ${from}` : `HIT BY ${from}!`;
-    });
-
-    socket.on('respawned', () => {
-      myHp = 100;
-      hpText.textContent = 100;
-      hpFill.style.width = '100%';
-      feed.textContent = 'RESPAWNED!';
-    });
-
-    socket.on('killFeed', (msg) => {
-      feed.textContent = msg;
-    });
-  </script>
-</body>
-</html>
+        video: { facing
