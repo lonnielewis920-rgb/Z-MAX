@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Light Wars WebAR</title>
 
-  <script src="/socket.io/socket.io.js"></script>
+  <!-- Load Socket.io from CDN as backup so the page NEVER crashes -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
 
   <style>
@@ -15,7 +16,7 @@
       --glow: #c084fc;
       --danger: #ff2e63;
       --ok: #22c55e;
-      --card: rgba(16, 10, 32, 0.9);
+      --card: rgba(16, 10, 32, 0.92);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -38,12 +39,8 @@
       z-index: 1;
       transition: transform 0.05s ease-out;
     }
+    #camera.recoil { transform: scale(1.03) translateY(5px); }
 
-    #camera.recoil {
-      transform: scale(1.03) translateY(5px);
-    }
-
-    /* Solo Drone Layer */
     #droneLayer {
       position: fixed;
       inset: 0;
@@ -68,7 +65,6 @@
       font-weight: 800;
       color: #fff;
     }
-
     .drone::before, .drone::after {
       content: '';
       position: absolute;
@@ -112,7 +108,6 @@
       z-index: 6;
       transition: all 0.06s ease;
     }
-
     #crosshair::after {
       content: '';
       position: absolute;
@@ -122,7 +117,6 @@
       border-radius: 50%;
       transform: translate(-50%, -50%);
     }
-
     #crosshair.locked {
       border-color: var(--danger);
       box-shadow: 0 0 24px var(--danger);
@@ -134,7 +128,7 @@
     #lobby {
       position: fixed;
       inset: 0;
-      background: rgba(7, 5, 16, 0.95);
+      background: rgba(7, 5, 16, 0.96);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -146,8 +140,8 @@
       width: 100%;
       max-width: 350px;
       background: var(--card);
-      border: 1px solid rgba(168, 85, 247, 0.4);
-      box-shadow: 0 0 32px rgba(168, 85, 247, 0.25);
+      border: 1px solid rgba(168, 85, 247, 0.45);
+      box-shadow: 0 0 32px rgba(168, 85, 247, 0.28);
       border-radius: 18px;
       padding: 22px;
       text-align: center;
@@ -175,6 +169,7 @@
       margin-right: 5px;
     }
     .dot.online { background: var(--ok); }
+    .dot.offline { background: var(--danger); }
 
     input, select {
       width: 100%;
@@ -205,21 +200,32 @@
       cursor: pointer;
     }
     .mode-btn.active {
-      background: rgba(168, 85, 247, 0.3);
+      background: rgba(168, 85, 247, 0.32);
       border-color: var(--glow);
       color: #fff;
     }
 
     .btn-primary {
       width: 100%;
-      padding: 13px;
+      padding: 12px;
       border: none;
       border-radius: 12px;
       background: linear-gradient(135deg, #7e22ce, #a855f7);
       color: #fff;
       font-weight: 700;
-      font-size: 1rem;
-      box-shadow: 0 0 20px rgba(168, 85, 247, 0.5);
+      font-size: 0.96rem;
+      box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+      cursor: pointer;
+    }
+    .btn-secondary {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid var(--glow);
+      border-radius: 12px;
+      background: rgba(168, 85, 247, 0.16);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.96rem;
       cursor: pointer;
     }
 
@@ -314,10 +320,7 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .wpn-btn.active {
-      background: var(--purple);
-      color: #fff;
-    }
+    .wpn-btn.active { background: var(--purple); color: #fff; }
 
     #fireBtn {
       width: 92px;
@@ -350,225 +353,4 @@
       <div class="conn-status"><span class="dot" id="connDot"></span><span id="connText">Connecting to server...</span></div>
 
       <div class="mode-row">
-        <button class="mode-btn active" id="modeMulti">MULTIPLAYER</button>
-        <button class="mode-btn" id="modeSolo">SOLO DRONES</button>
-      </div>
-
-      <input id="playerName" type="text" placeholder="Your Callsign" maxlength="12" value="Hunter" />
-
-      <div id="multiFields">
-        <input id="roomCode" type="text" placeholder="Room Code (e.g. AR01)" maxlength="6" value="AR01" />
-        <select id="teamSelect">
-          <option value="PURPLE">Team Shadow (Purple)</option>
-          <option value="CRIMSON">Team Crimson (Red)</option>
-        </select>
-      </div>
-
-      <button class="btn-primary" id="startBtn">ENTER ARENA</button>
-    </div>
-  </div>
-
-  <!-- HUD -->
-  <div id="hud">
-    <div class="top-bar">
-      <div class="pill">
-        <div>HP: <span id="hpText">100</span></div>
-        <div class="hp-bar"><div id="hpFill"></div></div>
-        <div id="targetStatus" style="font-size:0.7rem;color:#c4b5fd;margin-top:3px;">Scanning...</div>
-      </div>
-
-      <div class="pill" style="text-align:right;">
-        <div id="scoreboard">Score: 0</div>
-        <button id="shareBtn" style="display:none;">Copy Invite Link</button>
-      </div>
-    </div>
-
-    <div id="feed"></div>
-
-    <div class="bottom-wrap">
-      <div class="weapon-bar">
-        <button class="wpn-btn active" data-wpn="PISTOL">PISTOL</button>
-        <button class="wpn-btn" data-wpn="DEAGLE">D. EAGLE</button>
-        <button class="wpn-btn" data-wpn="RIFLE">RIFLE</button>
-      </div>
-      <button id="fireBtn">FIRE</button>
-    </div>
-  </div>
-
-  <script>
-    const socket = io({ transports: ['websocket', 'polling'] });
-    const connDot = document.getElementById('connDot');
-    const connText = document.getElementById('connText');
-
-    socket.on('connect', () => {
-      connDot.classList.add('online');
-      connText.textContent = 'Server Online';
-    });
-    socket.on('disconnect', () => {
-      connDot.classList.remove('online');
-      connText.textContent = 'Reconnecting...';
-    });
-
-    // Auto-fill room code from URL (?room=AR01)
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('room')) {
-      document.getElementById('roomCode').value = urlParams.get('room').toUpperCase();
-    }
-
-    const video = document.getElementById('camera');
-    const droneLayer = document.getElementById('droneLayer');
-    const crosshair = document.getElementById('crosshair');
-    const muzzleFlash = document.getElementById('muzzleFlash');
-    const damageFlash = document.getElementById('damageFlash');
-    const targetStatus = document.getElementById('targetStatus');
-    const hpText = document.getElementById('hpText');
-    const hpFill = document.getElementById('hpFill');
-    const scoreboard = document.getElementById('scoreboard');
-    const feed = document.getElementById('feed');
-    const shareBtn = document.getElementById('shareBtn');
-
-    let gameMode = 'MULTI'; // 'MULTI' | 'SOLO'
-    let currentRoom = 'AR01';
-    let currentWeapon = 'PISTOL';
-    let myHp = 100;
-    let soloScore = 0;
-    let isTargetLocked = false;
-    let lockedDrone = null;
-    let lastShot = 0;
-    let drones = [];
-
-    const WEAPONS = {
-      PISTOL: { dmg: 25, cooldown: 280, decay: 0.14, punch: 150, filterFreq: 1900, gain: 0.65 },
-      DEAGLE: { dmg: 60, cooldown: 580, decay: 0.32, punch: 95,  filterFreq: 1400, gain: 1.0  },
-      RIFLE:  { dmg: 22, cooldown: 130, decay: 0.11, punch: 130, filterFreq: 2600, gain: 0.58 }
-    };
-
-    // Mode Toggle
-    const modeMultiBtn = document.getElementById('modeMulti');
-    const modeSoloBtn = document.getElementById('modeSolo');
-    const multiFields = document.getElementById('multiFields');
-
-    modeMultiBtn.onclick = () => {
-      gameMode = 'MULTI';
-      modeMultiBtn.classList.add('active');
-      modeSoloBtn.classList.remove('active');
-      multiFields.style.display = 'block';
-    };
-    modeSoloBtn.onclick = () => {
-      gameMode = 'SOLO';
-      modeSoloBtn.classList.add('active');
-      modeMultiBtn.classList.remove('active');
-      multiFields.style.display = 'none';
-    };
-
-    // Weapon Toggle
-    document.querySelectorAll('.wpn-btn').forEach((btn) => {
-      btn.onclick = () => {
-        document.querySelectorAll('.wpn-btn').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentWeapon = btn.dataset.wpn;
-        feed.textContent = `${currentWeapon} EQUIPPED`;
-      };
-    });
-
-    // Realistic Gun Synthesizer (Web Audio API)
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    function createNoiseBuffer(duration) {
-      const length = Math.floor(audioCtx.sampleRate * duration);
-      const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      return buffer;
-    }
-    const noiseBuf = createNoiseBuffer(0.4);
-
-    function playGunSound(weaponKey) {
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      const w = WEAPONS[weaponKey];
-      const now = audioCtx.currentTime;
-
-      // 1. Gunshot Crack (Filtered White Noise)
-      const noise = audioCtx.createBufferSource();
-      noise.buffer = noiseBuf;
-
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(w.filterFreq, now);
-      filter.Q.setValueAtTime(0.8, now);
-
-      const nGain = audioCtx.createGain();
-      nGain.gain.setValueAtTime(w.gain, now);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + w.decay);
-
-      noise.connect(filter);
-      filter.connect(nGain);
-      nGain.connect(audioCtx.destination);
-      noise.start(now);
-      noise.stop(now + w.decay);
-
-      // 2. Low-end Thump / Chamber Punch
-      const osc = audioCtx.createOscillator();
-      const oGain = audioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(w.punch, now);
-      osc.frequency.exponentialRampToValueAtTime(28, now + 0.09);
-
-      oGain.gain.setValueAtTime(w.gain * 0.9, now);
-      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-      osc.connect(oGain);
-      oGain.connect(audioCtx.destination);
-      osc.start(now);
-      osc.stop(now + 0.12);
-    }
-
-    // Solo Mode Drone Spawner
-    function spawnDrone() {
-      const el = document.createElement('div');
-      el.className = 'drone';
-      const hp = currentWeapon === 'DEAGLE' ? 60 : 50;
-      el.textContent = `${hp}`;
-      droneLayer.appendChild(el);
-
-      const drone = {
-        el,
-        x: 20 + Math.random() * 60,
-        y: 22 + Math.random() * 48,
-        vx: (Math.random() - 0.5) * 0.45,
-        vy: (Math.random() - 0.5) * 0.35,
-        hp
-      };
-      drones.push(drone);
-    }
-
-    function updateDrones() {
-      if (gameMode !== 'SOLO') return;
-      if (drones.length < 3) spawnDrone();
-
-      let foundLock = null;
-      drones.forEach((d) => {
-        d.x += d.vx;
-        d.y += d.vy;
-        if (d.x < 12 || d.x > 88) d.vx *= -1;
-        if (d.y < 18 || d.y > 72) d.vy *= -1;
-
-        d.el.style.left = `${d.x}%`;
-        d.el.style.top = `${d.y}%`;
-
-        const dist = Math.hypot(d.x - 50, d.y - 50);
-        if (dist < 11) foundLock = d;
-      });
-
-      lockedDrone = foundLock;
-      isTargetLocked = Boolean(foundLock);
-      crosshair.classList.toggle('locked', isTargetLocked);
-      targetStatus.textContent = isTargetLocked ? 'DRONE LOCKED' : 'Find a Drone';
-      requestAnimationFrame(updateDrones);
-    }
-
-    // Camera + MediaPipe (only active for Multiplayer)
-    async function startAR() {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facing
+        <button class="mode-btn active" id="
