@@ -192,24 +192,52 @@
     cam3d.add(gunGroup);
     const gltfLoader = new THREE.GLTFLoader();
 
-    function loadSelectedWeapon() {
-      const cfg = MODEL_CONFIG[selectedWeapon];
-      gunGroup.clear();
-      activeMixer = null;
-      topInfo.textContent = 'LOADING ' + selectedWeapon + '...';
-      gltfLoader.load(cfg.url, (gltf) => {
-        const m = gltf.scene;
-        m.scale.set(cfg.scale, cfg.scale, cfg.scale);
-        m.rotation.y = cfg.rotY;
-        gunGroup.add(m);
-        if (gltf.animations && gltf.animations.length > 0) {
-          activeMixer = new THREE.AnimationMixer(m);
-          const idle = gltf.animations.find(c => c.name.toLowerCase().includes('idle'));
-          if (idle) activeMixer.clipAction(idle).play();
-        }
-        topInfo.textContent = mode === 'SOLO' ? 'KILLS: ' + score : 'READY';
-      }, undefined, () => { topInfo.textContent = 'MODEL ERR'; });
+    function fitModelToView(obj, targetSize = 0.45, rotY = Math.PI) {
+  obj.rotation.set(0, rotY, 0);
+  obj.position.set(0, 0, 0);
+  obj.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const s = targetSize / maxDim;
+  obj.scale.multiplyScalar(s);
+
+  obj.updateMatrixWorld(true);
+  const box2 = new THREE.Box3().setFromObject(obj);
+  box2.getCenter(center);
+  obj.position.sub(center);
+}
+
+function loadSelectedWeapon() {
+  const cfg = MODEL_CONFIG[selectedWeapon];
+  gunGroup.clear();
+  activeMixer = null;
+  topInfo.textContent = 'LOADING ' + selectedWeapon + '...';
+
+  gltfLoader.load(cfg.url, (gltf) => {
+    const wrapper = new THREE.Group();
+    const m = gltf.scene;
+    fitModelToView(m, selectedWeapon === 'FLASH' ? 0.22 : 0.52, cfg.rotY);
+    wrapper.add(m);
+    gunGroup.add(wrapper);
+
+    // Start at hip position immediately so it doesn't fly in from (0,0,0)
+    gunGroup.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+
+    if (gltf.animations && gltf.animations.length > 0) {
+      activeMixer = new THREE.AnimationMixer(m);
+      const idle = gltf.animations.find(c => c.name.toLowerCase().includes('idle'));
+      if (idle) activeMixer.clipAction(idle).play();
     }
+    topInfo.textContent = mode === 'SOLO' ? 'KILLS: ' + score : 'READY';
+  }, undefined, () => { topInfo.textContent = 'MODEL ERR'; });
+}
+
 
     const droneMeshes = [], orbitGroup = new THREE.Group();
     scene.add(orbitGroup);
